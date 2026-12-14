@@ -246,6 +246,7 @@ function duplicatePattern() {
   stop();
   remember();
   state.slots[target] = JSON.parse(JSON.stringify(slot()));
+  delete state.slots[target].saved;
   // The copy is a new pattern, so it doesn't save over the original's file.
   state.sources[target] = state.sources[state.current] ? { ...state.sources[state.current], fileKey: null } : null;
   switchTo(target);
@@ -3498,6 +3499,41 @@ async function rememberLibraryFile(index, name) {
   }
 }
 
+/* New starts the pattern you're on again: no notes, no name and no file. If it has
+   changes that aren't saved, it asks first, as every grid does. */
+const patternSignature = (item) => JSON.stringify({ bars: item.bars, notes: item.notes, lanes: item.lanes || null });
+const patternHasNotes = (item) => item.notes.length > 0 || Boolean(item.lanes && Object.keys(item.lanes).length);
+const patternUnsaved = (item = slot()) => patternHasNotes(item) && item.saved !== patternSignature(item);
+
+function newPattern() {
+  const index = state.current;
+  const item = slot();
+  const name = state.sources[index]?.name || item.name;
+  const hasFile = Boolean(state.sources[index]?.fileKey);
+  return NewWork.run({
+    unsaved: patternUnsaved(item),
+    what: name ? `"${name}" has changes that aren't saved yet.` : `Pattern ${index + 1} isn't saved yet.`,
+    lose: `New empties pattern ${index + 1} and takes off its name, to start again. Undo brings its notes back.`,
+    saveLabel: hasFile ? "Save first" : "Save as\u2026",
+    save: async () => {
+      await savePatchFile();
+      return !patternUnsaved(state.slots[index]);
+    },
+    start: () => {
+      stop();
+      closeNoteEditor({ restoreFocus: false });
+      remember();
+      resetVary();
+      state.slots[index] = { bars: 4, notes: [] };
+      state.sources[index] = null;
+      state.page = 0;
+      renderAll();
+      saveSoon();
+      setStatus(`New: pattern ${index + 1} is empty and untitled. Save asks where to save it. Undo brings back its notes.`);
+    },
+  });
+}
+
 // Save writes to the pattern's file again. Save as, or Save with no file yet, asks where.
 async function savePatchFile({ asNew = false } = {}) {
   if (!patchFiles.supported()) {
@@ -3528,6 +3564,7 @@ async function savePatchFile({ asNew = false } = {}) {
       }
     }
     state.sources[index] = { name: saved.name, text: rendered.text, fileKey };
+    state.slots[index].saved = patternSignature(state.slots[index]);
     library.loaded = saved.name;
     $("library-name").value = saved.name;
     if (library.status === "ready") await readLibrary();
@@ -3693,6 +3730,7 @@ function loadPatch(item, { play: startPlaying = false } = {}) {
   slot().notes = loadedNotes;
   delete slot().lanes;
   slot().bars = Prm.readBars(item.text);
+  slot().saved = patternSignature(slot());
   state.sources[state.current] = { name: item.name, text: item.text, fileKey: null };
   library.loaded = item.name;
   rememberLibraryFile(state.current, item.name);
@@ -3861,6 +3899,7 @@ function bindControls() {
   $("library-save").addEventListener("click", addPatchToLibrary);
   $("pattern-name").addEventListener("click", renamePattern);
   $("grid-title").addEventListener("click", renamePattern);
+  $("pattern-new").addEventListener("click", newPattern);
   $("pattern-save").addEventListener("click", () => savePatchFile());
   $("pattern-save-as").addEventListener("click", () => savePatchFile({ asNew: true }));
   $("pattern-open").addEventListener("click", openPatchFile);
@@ -3935,7 +3974,7 @@ function bindControls() {
 
   const typing = (target) => /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName);
   window.addEventListener("keydown", (event) => {
-    if ($("help").open || $("save-dialog").open || $("import-dialog").open) return;
+    if ($("help").open || $("save-dialog").open || $("import-dialog").open || NewWork.isOpen()) return;
     if (event.key === "?" && !typing(event.target)) {
       openHelp();
       return;
