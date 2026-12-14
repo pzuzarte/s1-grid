@@ -113,6 +113,8 @@ function restore() {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
     if (saved && Array.isArray(saved.slots) && saved.slots.length === SLOTS) {
       Object.assign(state, saved);
+      // The library had a tab in the panel; it has its own window now.
+      if (!S1Params.SECTIONS.some((section) => section.id === state.tab)) state.tab = "osc";
       if (!Array.isArray(state.sources)) state.sources = Array.from({ length: SLOTS }, () => null);
       state.resolution = state.triplets ? (state.baseResolution * 2) / 3 : state.baseResolution;
     }
@@ -1189,7 +1191,7 @@ function closeNoteEditor({ restoreFocus = true } = {}) {
 const paramControls = new Map();
 
 function renderTabs() {
-  const sections = [{ id: "library", name: "LIBRARY" }, ...S1Params.SECTIONS];
+  const sections = S1Params.SECTIONS;
   $("tabs").replaceChildren(...sections.map((section) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -1208,10 +1210,6 @@ function renderTabs() {
 function renderParams() {
   paramControls.clear();
   const section = S1Params.SECTIONS.find((item) => item.id === state.tab) || S1Params.SECTIONS[0];
-  const inLibrary = state.tab === "library";
-  $("library").hidden = !inLibrary;
-  $("params").hidden = inLibrary;
-  if (inLibrary) return;
   $("params").replaceChildren(...section.params.map((param) => {
     const row = document.createElement("label");
     row.className = "param";
@@ -2824,6 +2822,7 @@ const PATCH_EXTENSION = ".PRM";
 const LIBRARY_INFO = "library-info.json";
 
 const library = {
+  folders: [],
   info: {},
   filter: LibraryTags.filter(), // Favourites and tags shown, and the search.
   folder: null, status: "none", items: [], search: "", loaded: null, selected: new Set(),
@@ -2888,17 +2887,39 @@ async function chooseLibraryFolder() {
 
 const naturalOrder = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
 
-async function readPatchFolder(folder) {
+/* Patches can be sorted into folders inside the library folder. A patch is named by its
+   path there, such as "Acid/Squelch" for Squelch.PRM in the Acid folder. */
+const baseOf = (path) => String(path).split("/").pop();
+const dirOf = (path) => (String(path).includes("/") ? String(path).slice(0, String(path).lastIndexOf("/")) : "");
+const joinPath = (dir, name) => (dir ? `${dir}/${name}` : name);
+const patchFile = (path) => `${baseOf(path)}${PATCH_EXTENSION}`;
+async function libraryDir(dir, create = false) {
+  let directory = library.folder;
+  for (const part of String(dir).split("/").filter(Boolean)) directory = await directory.getDirectoryHandle(part, { create });
+  return directory;
+}
+
+// With deep, folders inside it too, adding each folder's path to folders.
+async function readPatchFolder(folder, { deep = false, prefix = "", folders = [] } = {}) {
   const items = [];
   let skipped = 0;
   for await (const [fileName, handle] of folder.entries()) {
-    if (handle.kind !== "file" || fileName.startsWith(".")) continue;
-    if (!fileName.toUpperCase().endsWith(PATCH_EXTENSION)) continue;
+    if (fileName.startsWith(".")) continue;
+    if (handle.kind === "directory") {
+      if (!deep) continue;
+      const path = joinPath(prefix, fileName);
+      folders.push(path);
+      const inner = await readPatchFolder(handle, { deep, prefix: path, folders });
+      items.push(...inner.items);
+      skipped += inner.skipped;
+      continue;
+    }
+    if (handle.kind !== "file" || !fileName.toUpperCase().endsWith(PATCH_EXTENSION)) continue;
     const text = await (await handle.getFile()).text();
     if (Prm.validate(text).length) {
       skipped += 1;
     } else {
-      items.push({ name: fileName.slice(0, -PATCH_EXTENSION.length), text, info: Prm.describe(text), bpm: Prm.readBpm(text) });
+      items.push({ name: joinPath(prefix, fileName.slice(0, -PATCH_EXTENSION.length)), text, info: Prm.describe(text), bpm: Prm.readBpm(text) });
     }
   }
   return { items: items.sort(naturalOrder), skipped };
@@ -2931,14 +2952,16 @@ async function changeLibraryInfo(name, change) {
 
 function editTags(item) {
   const known = LibraryTags.counts(Object.values(library.info)).map((entry) => entry.tag);
-  const answer = LibraryTags.ask(item.name, library.info[item.name], known);
+  const answer = LibraryTags.ask(baseOf(item.name), library.info[item.name], known);
   if (answer !== null) changeLibraryInfo(item.name, (entry) => { entry.tags = answer; });
 }
 
 async function readLibrary() {
   try {
-    const { items, skipped } = await readPatchFolder(library.folder);
+    const folders = [];
+    const { items, skipped } = await readPatchFolder(library.folder, { deep: true, folders });
     library.items = items;
+    library.folders = folders.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
     library.info = await readLibraryInfo();
     library.status = "ready";
     library.skipped = skipped;
@@ -2973,6 +2996,142 @@ function renderLibrary() {
   LibraryTags.bar($("library-tags"), library.filter, library.items.map((item) => library.info[item.name]), renderLibrary, { disabled: !ready });
   $("library-list").replaceChildren(...visiblePatches().map(libraryRow));
   renderLibraryBatch();
+  renderTree();
+  renderFavourites();
+}
+
+/* ---------- Library window and favourites ---------- */
+
+/* The library opens in its own window, Browse library, with its folders on the left, as in
+   TD-3 Grid. Favourites, starred there, stay at the top of the panel beside the grid.
+   browser.dir is the folder shown: null for every patch, "" for the top of the folder. */
+const browser = { dir: null };
+
+function openBrowser() {
+  renderLibrary();
+  if (!$("browser").open) $("browser").showModal();
+}
+
+function treeButton(label, count, depth, dir, dropDir) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.style.paddingLeft = `${8 + depth * 14}px`;
+  button.setAttribute("aria-current", String(browser.dir === dir));
+  const name = document.createElement("span");
+  name.textContent = label;
+  const number = document.createElement("small");
+  number.textContent = String(count);
+  button.append(name, number);
+  button.onclick = () => {
+    browser.dir = dir;
+    renderLibrary();
+  };
+  // Patches dragged from the list onto a folder move into it.
+  if (dropDir !== undefined) {
+    button.ondragover = (event) => {
+      if (!event.dataTransfer.types.includes("text/s1-patch")) return;
+      event.preventDefault();
+      button.classList.add("drop");
+    };
+    button.ondragleave = () => button.classList.remove("drop");
+    button.ondrop = (event) => {
+      button.classList.remove("drop");
+      const item = library.items.find((other) => other.name === event.dataTransfer.getData("text/s1-patch"));
+      if (item) movePatch(item, dropDir);
+    };
+  }
+  return button;
+}
+
+function renderTree() {
+  const ready = library.status === "ready";
+  const folders = ready ? library.folders : [];
+  if (browser.dir && !folders.includes(browser.dir)) browser.dir = null;
+  const inDir = (dir) => library.items.filter((item) => dirOf(item.name) === dir).length;
+  const within = (dir) => library.items.filter((item) => dirOf(item.name) === dir || dirOf(item.name).startsWith(`${dir}/`)).length;
+  $("browser-tree").replaceChildren(
+    treeButton("All patches", library.items.length, 0, null),
+    ...(ready ? [treeButton(library.folder.name, inDir(""), 0, "", "")] : []),
+    ...folders.map((dir) => treeButton(baseOf(dir), within(dir), dir.split("/").length, dir, dir)),
+  );
+  $("browser-new-folder").disabled = !ready;
+  LibraryButton.render($("browser-folder"), $("browser-place"), library.status, library.folder?.name);
+}
+
+// Moves a patch's file into another folder, "" for the top, with its favourite and tags.
+async function movePatch(item, dir) {
+  if (library.status !== "ready" || dirOf(item.name) === dir) return;
+  const path = joinPath(dir, baseOf(item.name));
+  try {
+    const into = await libraryDir(dir, true);
+    if (await fileExists(into, patchFile(path))) throw new Error(`"${baseOf(item.name)}" is already in that folder.`);
+    await writeBytes(into, patchFile(path), new TextEncoder().encode(item.text));
+    await (await libraryDir(dirOf(item.name))).removeEntry(patchFile(item.name));
+    if (library.loaded === item.name) library.loaded = path;
+    if (library.selected.delete(item.name)) library.selected.add(path);
+    if (library.info[item.name]) {
+      const kept = library.info[item.name];
+      delete library.info[item.name];
+      await changeLibraryInfo(path, (entry) => Object.assign(entry, kept));
+    }
+    await readLibrary();
+    setStatus(`Moved "${baseOf(item.name)}" to ${dir ? `"${dir}"` : `the top of "${library.folder.name}"`}.`);
+  } catch (error) {
+    setStatus(`Couldn't move it: ${error.message}`, true);
+  }
+}
+
+async function newPatchFolder() {
+  if (library.status !== "ready") return;
+  const inside = browser.dir || "";
+  const answer = window.prompt(inside ? `New folder inside "${inside}"` : `New folder in "${library.folder.name}"`);
+  if (answer === null || !answer.trim()) return;
+  try {
+    const name = cleanPatchName(answer);
+    const path = joinPath(inside, name);
+    await libraryDir(path, true);
+    browser.dir = path;
+    await readLibrary();
+    setStatus(`Made the folder "${path}".`);
+  } catch (error) {
+    setStatus(`Couldn't make it: ${error.message}`, true);
+  }
+}
+
+function renderFavourites() {
+  const ready = library.status === "ready";
+  const favourites = ready ? library.items.filter((item) => library.info[item.name]?.favourite)
+    .sort((a, b) => baseOf(a.name).localeCompare(baseOf(b.name), undefined, { numeric: true, sensitivity: "base" })) : [];
+  $("favourites-empty").hidden = favourites.length > 0;
+  $("favourites-empty").textContent = ready
+    ? "No favourites yet. Open Browse library and click the star beside a patch to keep it here."
+    : "Choose a library folder, in Browse library, to keep patches.";
+  $("favourites").replaceChildren(...favourites.map((item) => {
+    const row = document.createElement("li");
+    row.classList.toggle("loaded", item.name === library.loaded);
+    const star = LibraryTags.star(true, baseOf(item.name), () => {
+      changeLibraryInfo(item.name, (entry) => { entry.favourite = false; });
+    });
+    const load = document.createElement("button");
+    load.type = "button";
+    load.className = "load";
+    load.title = "Load into the grid and send its sound to the S-1";
+    load.textContent = baseOf(item.name);
+    if (dirOf(item.name)) {
+      const where = document.createElement("small");
+      where.textContent = dirOf(item.name);
+      load.append(where);
+    }
+    load.onclick = () => loadPatch(item);
+    const hear = document.createElement("button");
+    hear.type = "button";
+    hear.className = "hear";
+    hear.textContent = state.preview?.name === item.name ? "Stop" : "Hear";
+    hear.title = "Hear it without changing the grid";
+    hear.onclick = () => previewPatch(item);
+    row.append(star, load, hear);
+    return row;
+  }));
 }
 
 function selectedPatches() {
@@ -2988,10 +3147,11 @@ function renderLibraryBatch() {
   $("library-select-none").disabled = !count;
 }
 
-// Select all follows the search, so a filtered list can be sent together.
+// Select all follows the search and the folder, so a filtered list can be sent together.
 function visiblePatches() {
   library.filter.words = library.search;
-  return library.items.filter((item) => LibraryTags.matches(library.filter, item.name, library.info[item.name]));
+  const here = browser.dir === null ? library.items : library.items.filter((item) => dirOf(item.name) === browser.dir);
+  return here.filter((item) => LibraryTags.matches(library.filter, baseOf(item.name), library.info[item.name]));
 }
 
 function libraryRow(item) {
@@ -3002,7 +3162,7 @@ function libraryRow(item) {
   check.type = "checkbox";
   check.className = "library-check";
   check.checked = library.selected.has(item.name);
-  check.setAttribute("aria-label", `Select ${item.name}`);
+  check.setAttribute("aria-label", `Select ${baseOf(item.name)}`);
   check.addEventListener("change", () => {
     if (check.checked) library.selected.add(item.name);
     else library.selected.delete(item.name);
@@ -3013,11 +3173,12 @@ function libraryRow(item) {
   load.className = "library-load";
   load.title = "Load into the grid and send its sound to the S-1";
   const name = document.createElement("b");
-  name.textContent = item.name;
+  name.textContent = baseOf(item.name);
   const detail = document.createElement("small");
   const motions = item.info.motions ? ", motions" : "";
   const info = library.info[item.name];
-  detail.textContent = `${item.info.notes} steps with notes, ${item.bpm} BPM${motions}`;
+  const where = browser.dir === null && dirOf(item.name) ? `${dirOf(item.name)}: ` : "";
+  detail.textContent = `${where}${item.info.notes} steps with notes, ${item.bpm} BPM${motions}`;
   const pills = LibraryTags.pills(info);
   if (pills) name.append(pills);
   load.append(name, detail);
@@ -3027,12 +3188,12 @@ function libraryRow(item) {
     button.type = "button";
     button.textContent = text;
     button.title = title;
-    button.setAttribute("aria-label", `${title}: ${item.name}`);
+    button.setAttribute("aria-label", `${title}: ${baseOf(item.name)}`);
     button.addEventListener("click", handler);
     return button;
   };
   const hearing = state.preview?.name === item.name;
-  const star = LibraryTags.star(Boolean(info?.favourite), item.name, () => {
+  const star = LibraryTags.star(Boolean(info?.favourite), baseOf(item.name), () => {
     changeLibraryInfo(item.name, (entry) => { entry.favourite = !entry.favourite; });
   });
   row.append(
@@ -3046,6 +3207,23 @@ function libraryRow(item) {
     action("Tags", "Edit tags", () => editTags(item)),
     action("Del", "Delete from the library", () => deletePatch(item)),
   );
+  const places = library.status === "ready" ? ["", ...library.folders] : [];
+  if (places.length > 1) {
+    row.draggable = true;
+    row.ondragstart = (event) => {
+      event.dataTransfer.setData("text/s1-patch", item.name);
+      event.dataTransfer.effectAllowed = "move";
+    };
+    const move = document.createElement("select");
+    move.className = "library-move";
+    move.title = "Move this patch into another folder";
+    move.append(new Option("Move to\u2026", ""), ...places.filter((dir) => dir !== dirOf(item.name))
+      .map((dir) => new Option(dir ? dir.replaceAll("/", " / ") : `${library.folder.name} (top)`, `>${dir}`)));
+    move.onchange = () => {
+      if (move.value) movePatch(item, move.value.slice(1));
+    };
+    row.append(move);
+  }
   return row;
 }
 
@@ -3070,9 +3248,7 @@ async function fileExists(folder, name) {
 // Saving needs the library folder, so this connects it first if it can.
 async function ensureLibraryReady() {
   if (library.status === "ready") return true;
-  state.tab = "library";
-  renderTabs();
-  renderParams();
+  openBrowser();
   if (library.status !== "permission") {
     setStatus("Choose a library folder first, then click Save to library again.", true);
     return false;
@@ -3095,15 +3271,17 @@ async function addPatchToLibrary() {
     const template = source ? source.text : blank && blank.text;
     if (!template) throw new Error("Use Import backup first, as new patches start from one of your S-1's files.");
     const file = `${name}${PATCH_EXTENSION}`;
-    if (await fileExists(library.folder, file)
+    const dir = library.loaded && baseOf(library.loaded) === name ? dirOf(library.loaded) : browser.dir || "";
+    const into = await libraryDir(dir, true);
+    if (await fileExists(into, file)
         && !window.confirm(`Replace "${name}" in the library?`)) return;
     const { text, warnings } = Prm.render(template, {
       notes: notes(), bars: slot().bars, bpm: currentBpm(), values: state.values, keepMotions: Boolean(source), motions: drawnMotions(), delay: state.delay,
     });
-    await writeBytes(library.folder, file, new TextEncoder().encode(text));
+    await writeBytes(into, file, new TextEncoder().encode(text));
     state.sources[state.current] = { name, text, fileKey: null };
-    library.loaded = name;
-    rememberLibraryFile(state.current, name);
+    library.loaded = joinPath(dir, name);
+    rememberLibraryFile(state.current, library.loaded);
     await readLibrary();
     saveSoon();
     renderPatchName();
@@ -3115,24 +3293,26 @@ async function addPatchToLibrary() {
 }
 
 async function renamePatch(item) {
-  const answer = window.prompt("New name for this patch:", item.name);
+  const answer = window.prompt("New name for this patch:", baseOf(item.name));
   if (answer === null) return;
   try {
     const name = cleanPatchName(answer);
-    if (name === item.name) return;
+    if (name === baseOf(item.name)) return;
+    const path = joinPath(dirOf(item.name), name);
+    const folder = await libraryDir(dirOf(item.name));
     const file = `${name}${PATCH_EXTENSION}`;
-    if (await fileExists(library.folder, file)) throw new Error(`"${name}" already exists.`);
-    await writeBytes(library.folder, file, new TextEncoder().encode(item.text));
-    await library.folder.removeEntry(`${item.name}${PATCH_EXTENSION}`);
-    if (library.loaded === item.name) library.loaded = name;
-    if (library.selected.delete(item.name)) library.selected.add(name);
+    if (await fileExists(folder, file)) throw new Error(`"${name}" already exists.`);
+    await writeBytes(folder, file, new TextEncoder().encode(item.text));
+    await folder.removeEntry(patchFile(item.name));
+    if (library.loaded === item.name) library.loaded = path;
+    if (library.selected.delete(item.name)) library.selected.add(path);
     if (library.info[item.name]) {
       const kept = library.info[item.name];
       delete library.info[item.name];
-      await changeLibraryInfo(name, (entry) => Object.assign(entry, kept));
+      await changeLibraryInfo(path, (entry) => Object.assign(entry, kept));
     }
     const current = state.sources[state.current];
-    if (current && current.name === item.name) {
+    if (current && current.name === baseOf(item.name)) {
       current.name = name;
       renderPatchName();
       saveSoon();
@@ -3145,14 +3325,14 @@ async function renamePatch(item) {
 }
 
 async function deletePatch(item) {
-  if (!window.confirm(`Delete "${item.name}" from the library? This removes the file from your computer.`)) return;
+  if (!window.confirm(`Delete "${baseOf(item.name)}" from the library? This removes the file from your computer.`)) return;
   try {
-    await library.folder.removeEntry(`${item.name}${PATCH_EXTENSION}`);
+    await (await libraryDir(dirOf(item.name))).removeEntry(patchFile(item.name));
     if (library.loaded === item.name) library.loaded = null;
     library.selected.delete(item.name);
     if (library.info[item.name]) await changeLibraryInfo(item.name, (entry) => Object.assign(entry, { favourite: false, tags: "" }));
     await readLibrary();
-    setStatus(`Deleted "${item.name}".`);
+    setStatus(`Deleted "${baseOf(item.name)}".`);
   } catch (error) {
     setStatus(`Couldn't delete it: ${error.message}`, true);
   }
@@ -3181,7 +3361,8 @@ async function importFromFolder(folder) {
     }
     let added = 0;
     let existing = 0;
-    let blankDone = library.items.some((item) => item.name === "Blank patch");
+    let blankDone = library.items.some((item) => baseOf(item.name) === "Blank patch");
+    const into = await libraryDir(browser.dir || "", true);
     const { items } = await readPatchFolder(source);
     const encoder = new TextEncoder();
     for (const item of items) {
@@ -3191,10 +3372,10 @@ async function importFromFolder(folder) {
       const name = empty ? "Blank patch" : `S-1 ${match ? `${match[1]}-${match[2]}` : item.name}`;
       if (empty) blankDone = true;
       const file = `${name}${PATCH_EXTENSION}`;
-      if (await fileExists(library.folder, file)) {
+      if (await fileExists(into, file)) {
         existing += 1;
       } else {
-        await writeBytes(library.folder, file, encoder.encode(item.text));
+        await writeBytes(into, file, encoder.encode(item.text));
         added += 1;
       }
     }
@@ -3398,11 +3579,12 @@ async function writeImportedPatches() {
   let written = 0;
   try {
     const files = chosen.map((slotIndex) => [slotIndex, `${cleanPatchName(importState.names.get(slotIndex))}${PATCH_EXTENSION}`]);
+    const into = await libraryDir(browser.dir || "", true);
     for (const [, file] of files) {
-      if (await fileExists(library.folder, file)) throw new Error(`"${file}" is already in the library.`);
+      if (await fileExists(into, file)) throw new Error(`"${file}" is already in the library.`);
     }
     for (const [slotIndex, file] of files) {
-      await writeBytes(library.folder, file, importState.slots[slotIndex].bytes);
+      await writeBytes(into, file, importState.slots[slotIndex].bytes);
       written += 1;
     }
   } catch (error) {
@@ -3487,10 +3669,10 @@ function patchText() {
 async function rememberLibraryFile(index, name) {
   if (library.status !== "ready") return;
   try {
-    const handle = await library.folder.getFileHandle(`${name}${PATCH_EXTENSION}`);
+    const handle = await (await libraryDir(dirOf(name))).getFileHandle(patchFile(name));
     const key = NamedFile.newKey();
     await patchFiles.remember(key, handle);
-    if (state.sources[index]?.name === name) {
+    if (state.sources[index]?.name === baseOf(name)) {
       state.sources[index].fileKey = key;
       saveSoon();
     }
@@ -3731,10 +3913,10 @@ function loadPatch(item, { play: startPlaying = false } = {}) {
   delete slot().lanes;
   slot().bars = Prm.readBars(item.text);
   slot().saved = patternSignature(slot());
-  state.sources[state.current] = { name: item.name, text: item.text, fileKey: null };
+  state.sources[state.current] = { name: baseOf(item.name), text: item.text, fileKey: null };
   library.loaded = item.name;
   rememberLibraryFile(state.current, item.name);
-  $("library-name").value = item.name;
+  $("library-name").value = baseOf(item.name);
   state.bpm = Prm.readBpm(item.text);
   const key = Music.detectKey(loadedNotes);
   if (key) Object.assign(state, key);
@@ -3751,7 +3933,7 @@ function loadPatch(item, { play: startPlaying = false } = {}) {
   saveSoon();
   const extra = item.info.motions ? " Its motions play along." : "";
   const sent = state.output ? "Sound sent to the S-1." : "No MIDI output, so the sound wasn't sent.";
-  setStatus(`Loaded "${item.name}". ${sent}${extra} Some settings, like delay feedback, only apply once it's saved to the S-1.`);
+  setStatus(`Loaded "${baseOf(item.name)}". ${sent}${extra} Some settings, like delay feedback, only apply once it's saved to the S-1.`);
   if (startPlaying && state.output) {
     window.setTimeout(() => { if (!state.playing) play(); }, Math.max(0, finished - performance.now()) + 40);
   }
@@ -3860,11 +4042,12 @@ function bindControls() {
   $("follow-s1").addEventListener("click", toggleFollow);
   $("follow-backup").addEventListener("click", chooseFollowBackup);
   // Saved patterns, beside Save, shows the library.
+  $("browse").addEventListener("click", openBrowser);
+  $("browser-close").addEventListener("click", () => $("browser").close());
+  $("browser-folder").addEventListener("click", chooseLibraryFolder);
+  $("browser-new-folder").addEventListener("click", newPatchFolder);
   $("load-pattern").addEventListener("click", () => {
-    state.tab = "library";
-    renderTabs();
-    renderParams();
-    $("library").scrollIntoView({ block: "start" });
+    openBrowser();
     setStatus(library.status === "ready"
       ? "Click a patch to load it into this pattern."
       : "Choose a library folder, beside Save, to keep patches in.");
@@ -3974,7 +4157,7 @@ function bindControls() {
 
   const typing = (target) => /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName);
   window.addEventListener("keydown", (event) => {
-    if ($("help").open || $("save-dialog").open || $("import-dialog").open || NewWork.isOpen()) return;
+    if ($("help").open || $("save-dialog").open || $("import-dialog").open || $("browser").open || NewWork.isOpen()) return;
     if (event.key === "?" && !typing(event.target)) {
       openHelp();
       return;

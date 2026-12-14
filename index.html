@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>S-1 Grid</title>
-<link rel="stylesheet" href="style.css?v=202612140700">
+<link rel="stylesheet" href="style.css?v=202612141200">
 <script>
   // Set before the page draws, so it doesn't flash the other theme.
   try { if ((localStorage.getItem("midi-grids-theme") || localStorage.getItem("s1-grid-theme")) === "light") document.documentElement.dataset.theme = "light"; } catch {}
@@ -214,22 +214,15 @@
   </div>
 
   <aside class="panel" aria-label="Sound">
+    <section class="favourites" aria-labelledby="favourites-title">
+      <div class="favourites-head">
+        <h2 id="favourites-title">Favourites</h2>
+        <button id="browse" class="primary" type="button" title="Open the library, with its folders, to find, load and organise patches" data-icon="library">Browse library&hellip;</button>
+      </div>
+      <ul id="favourites" class="favourites-list"></ul>
+      <p id="favourites-empty" class="library-state"></p>
+    </section>
     <nav id="tabs" class="tabs" aria-label="Sound sections"></nav>
-    <div id="library" class="library" hidden>
-      <div class="library-actions">
-        <button id="library-from-s1" class="primary" type="button" title="Choose which patterns on the S-1 to copy into the library">Import from S-1</button>
-        <button id="library-import" type="button" title="Copy every pattern from an S-1 BACKUP folder into the library">Import backup</button>
-      </div>
-      <p id="library-state" class="library-state"></p>
-      <input id="library-search" type="search" placeholder="Search names and tags" aria-label="Search patches" spellcheck="false">
-      <div id="library-tags" class="tag-bar library-tags" role="group" aria-label="Show only favourites, or patches with a tag"></div>
-      <div class="library-batch">
-        <button id="library-select-all" type="button">Select all</button>
-        <button id="library-select-none" type="button">Clear</button>
-        <button id="library-send" class="primary" type="button" disabled>Send to S-1</button>
-      </div>
-      <ul id="library-list" class="library-list"></ul>
-    </div>
     <div id="params" class="params"></div>
     <div class="save-bar">
       <div id="sound-bar" class="sound-bar" hidden>
@@ -253,6 +246,37 @@
     </div>
   </aside>
 </div>
+
+<dialog id="browser" class="browser" aria-labelledby="browser-title">
+  <div class="browser-head">
+    <h2 id="browser-title">Library</h2>
+    <span id="browser-place" class="library-state"></span>
+    <div class="spacer"></div>
+    <button id="browser-folder" type="button" data-icon="folder" title="Choose the folder on this computer where the library is kept">Choose library folder&hellip;</button>
+    <button id="browser-close" type="button">Close</button>
+  </div>
+  <div class="browser-body">
+    <nav id="browser-tree" class="browser-tree" aria-label="Folders"></nav>
+    <div class="browser-main">
+      <div id="library" class="library">
+      <div class="library-actions">
+        <button id="library-from-s1" class="primary" type="button" title="Choose which patterns on the S-1 to copy into the library">Import from S-1</button>
+        <button id="browser-new-folder" type="button" title="Make a folder inside the one you're looking at, to sort patches into">New folder</button>
+        <button id="library-import" type="button" title="Copy every pattern from an S-1 BACKUP folder into the library">Import backup</button>
+      </div>
+      <p id="library-state" class="library-state"></p>
+      <input id="library-search" type="search" placeholder="Search names and tags" aria-label="Search patches" spellcheck="false">
+      <div id="library-tags" class="tag-bar library-tags" role="group" aria-label="Show only favourites, or patches with a tag"></div>
+      <div class="library-batch">
+        <button id="library-select-all" type="button">Select all</button>
+        <button id="library-select-none" type="button">Clear</button>
+        <button id="library-send" class="primary" type="button" disabled>Send to S-1</button>
+      </div>
+      <ul id="library-list" class="library-list"></ul>
+    </div>
+    </div>
+  </div>
+</dialog>
 
 <div id="note-editor" class="note-editor" role="dialog" aria-labelledby="editor-title" hidden>
   <h2 id="editor-title"></h2>
@@ -380,7 +404,9 @@
     <h3>Patch library</h3>
     <ul>
       <li><b>Choose library folder</b>, at the end of the row with Save, picks where your library is kept: any folder on this computer, or one in Google Drive or the like to reach it from other computers too. The page remembers it and saves there from then on. After Chrome restarts it may ask again: click <b>Allow library folder</b>. <b>Change library folder</b> moves to another one, and the label beside it shows which folder is in use. <b>Saved patterns</b> shows what's saved there.</li>
-      <li>The <b>LIBRARY</b> tab keeps patches as files in a folder you choose on this computer. Each holds a full S-1 pattern: notes, motions, and every sound setting.</li>
+      <li>The library keeps patches as files in a folder you choose on this computer. Each holds a full S-1 pattern: notes, motions, and every sound setting.</li>
+      <li><b>Browse library&hellip;</b>, at the top of the panel beside the grid, opens the library in its own window. Its folders are on the left: <b>All patches</b>, the library folder itself, and each folder inside it. <b>New folder</b> makes one inside the folder you're looking at, and imported patches go into that folder too. Drag a patch onto a folder, or use <b>Move to&hellip;</b> beside it, to move it. Folders you make in Finder show up too. <b>Saved patterns</b>, beside Save, opens it as well.</li>
+      <li>Click the star beside a patch to make it a favourite. Favourites stay at the top of the panel: click one to load it, or <b>Hear</b> to listen first.</li>
       <li><b>Hear</b> plays a patch at its own tempo with its own sound, without changing the grid. Your sound comes back when it stops, apart from any controls showing <b>?</b>, as the page doesn't know what they were.</li>
       <li><b>☆</b> marks a favourite. <b>Tags</b> adds words or short phrases, separated by commas, such as "acid, dark". Under the search, <b>&#9733; Favourites</b> and a button for each tag you use show only those patches, and you can pick several tags to narrow it further. The search finds tags too. Favourites and tags are saved in a <b>library-info.json</b> file in your library folder, so they go wherever the folder goes, and Song Grid's Add list shows and filters them the same way.</li>
       <li><b>Import from S-1</b> lets you pick which of the S-1's 64 patterns to copy into the library, and name each one. It reads the S-1's USB drive, or a <b>BACKUP</b> folder you saved, and doesn't change anything on the S-1.</li>
@@ -512,7 +538,7 @@
 <script src="library-button.js?v=202611261400"></script>
 <script src="grid-icons.js?v=202611261000"></script>
 <script src="new-work.js?v=202612140700"></script>
-<script src="app.js?v=202612140600"></script>
+<script src="app.js?v=202612141200"></script>
 <script>
   // The tools menu closes when you click elsewhere or press Escape.
   document.addEventListener("click", (event) => {

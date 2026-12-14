@@ -386,3 +386,34 @@ button.pattern-name.untitled { color: var(--muted); }
 /* New's question: save first, don't save, or cancel. The same on every grid. */
 dialog.help.new-dialog { width: min(520px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 32px); flex: none; }
 .new-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+/* The library window, Browse library, with its folders on the left, as in TD-3 Grid. */
+.browser { width: min(1000px, calc(100vw - 32px)); height: min(760px, calc(100dvh - 32px)); padding: 0; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.browser[open] { display: flex; flex-direction: column; }
+.browser::backdrop { background: rgba(0, 0, 0, 0.65); }
+.browser-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.browser-head h2 { margin: 0; font-size: 16px; }
+.browser-body { display: flex; flex: 1; min-height: 0; }
+.browser-tree { width: 220px; flex: none; padding: 8px; overflow-y: auto; border-right: 1px solid var(--line); }
+.browser-tree button { display: flex; width: 100%; gap: 6px; height: auto; min-height: 28px; margin: 1px 0; text-align: left; background: none; border-color: transparent; }
+.browser-tree button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.browser-tree button small { color: var(--muted); }
+.browser-tree button[aria-current="true"] { color: var(--accent); font-weight: 700; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.browser-tree .drop { outline: 2px dashed var(--accent); }
+.browser-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.browser-main .library { padding: 10px 14px; }
+.browser-main .library-actions button { flex: none; }
+.library-item > .library-move { flex: none; height: 24px; padding: 0 4px; font-size: 11px; }
+
+/* Favourites at the top of the panel: starred patches, a click away. */
+.favourites { flex: none; display: flex; flex-direction: column; gap: 4px; max-height: 32vh; padding: 8px 10px 6px; border-bottom: 1px solid var(--line); }
+.favourites-head { display: flex; align-items: center; gap: 6px; }
+.favourites-head h2 { flex: 1; margin: 0; font-size: 13px; }
+.favourites-head button { height: 28px; padding: 0 8px; font-size: 12px; }
+.favourites-list { min-height: 0; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.favourites-list li { display: flex; align-items: center; gap: 2px; border-top: 1px solid var(--line); }
+.favourites-list .favourite { flex: none; width: 24px; height: 26px; padding: 0; color: var(--accent); background: none; border-color: transparent; }
+.favourites-list .load { flex: 1; min-width: 0; height: auto; min-height: 26px; padding: 2px 6px; overflow-wrap: anywhere; text-align: left; font-size: 12px; line-height: 1.25; background: none; border-color: transparent; }
+.favourites-list .load small { display: block; color: var(--muted); font-size: 10px; }
+.favourites-list li.loaded .load { color: var(--accent); font-weight: 700; }
+.favourites-list .hear { flex: none; height: 24px; padding: 0 7px; font-size: 11px; }
