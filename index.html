@@ -42,6 +42,7 @@
       <a href="https://pzuzarte.github.io/s1-grid/" target="s1-grid" aria-current="page">S-1 Grid</a>
       <a href="https://pzuzarte.github.io/protein-grid/" target="protein-grid">Protein Grid</a>
       <a href="https://pzuzarte.github.io/bass-station-grid/" target="bass-station-grid">Bass Station Grid</a>
+      <a href="https://pzuzarte.github.io/minitaur-grid/" target="minitaur-grid">Minitaur Grid</a>
       <a href="https://pzuzarte.github.io/mpc-grid/" target="mpc-grid">MPC Grid</a>
       <a href="https://pzuzarte.github.io/td3-grid/" target="td3-grid">TD-3 Grid</a>
       <a href="https://pzuzarte.github.io/song-grid/" target="song-grid">Song Grid</a>
@@ -163,7 +164,7 @@
     <button id="octave-up" type="button" title="Move every note in this pattern up an octave" aria-label="Octave up" data-icon="up">Oct +</button>
   </div>
   <div class="button-pair">
-    <button id="copy" type="button" title="Copy the chosen steps, or the whole pattern if none are chosen. Choose steps by clicking or dragging along the step numbers. It can be pasted here or in S-1, TD-3, Bass Station or Protein Grid." data-icon="copy">Copy</button>
+    <button id="copy" type="button" title="Copy the chosen steps, or the whole pattern if none are chosen. Choose steps by clicking or dragging along the step numbers. It can be pasted here or in S-1, TD-3, Bass Station, Minitaur or Protein Grid." data-icon="copy">Copy</button>
     <button id="paste" type="button" title="Paste what was copied last in any of the grids at the chosen step, or at the start, replacing what's there" disabled data-icon="paste">Paste</button>
   </div>
   <label title="Sets velocity on the chosen steps, or the whole pattern if none are chosen">Velocity
@@ -350,7 +351,7 @@
       <li>Choosing an <b>Idea</b> also sets every sound control to a good starting point for it, such as a round, punchy tone for a bassline. <b>Init</b> does the same for the idea already chosen. <b>Hear original</b>, under the sound controls, brings back the sound you had. Generating doesn't change the sound, so you can try more patterns without losing your tweaks.</li>
       <li><b>Sine</b> sets every control to get as close to a sine wave as the S-1 can. It has no sine oscillator, so this is a square wave through the low-pass filter, with full key follow. Lower <b>Cutoff</b> for a purer but quieter tone, or raise it if notes get thin. Very high and very low notes may need different settings.</li>
       <li><b>Shift</b> moves the whole pattern a step earlier or later, wrapping around. <b>Scale</b> moves every note a step through the scale, and <b>Oct</b> moves them an octave.</li>
-      <li>Click or drag along the <b>step numbers</b> above the grid to choose steps. <b>Copy</b> (or <kbd>Cmd</kbd>+<kbd>C</kbd>) copies their notes, or the whole pattern if no steps are chosen. Choose where they go, in this pattern or another, then <b>Paste</b> (or <kbd>Cmd</kbd>+<kbd>V</kbd>), which replaces what's there; with no step chosen it goes at the start. Copy and Paste work between S-1, TD-3, Bass Station and Protein Grid too, open in the same browser: copy in one and paste in another. A TD-3's accents and slides don't come across, as this grid doesn't have them. Click a chosen step again or press <kbd>Esc</kbd> to clear.</li>
+      <li>Click or drag along the <b>step numbers</b> above the grid to choose steps. <b>Copy</b> (or <kbd>Cmd</kbd>+<kbd>C</kbd>) copies their notes, or the whole pattern if no steps are chosen. Choose where they go, in this pattern or another, then <b>Paste</b> (or <kbd>Cmd</kbd>+<kbd>V</kbd>), which replaces what's there; with no step chosen it goes at the start. Copy and Paste work between S-1, TD-3, Bass Station, Minitaur and Protein Grid too, open in the same browser: copy in one and paste in another. A TD-3's accents and slides don't come across, as this grid doesn't have them. Click a chosen step again or press <kbd>Esc</kbd> to clear.</li>
       <li><b>Velocity</b> and <b>Set</b> change every note in the chosen steps, or the whole pattern if none are chosen.</li>
     </ul>
 
@@ -431,7 +432,7 @@
       <li><b>Save to S-1</b> writes a pattern and sound into the S-1's memory, using its USB backup and restore. It takes a restart of the S-1, and the button walks you through it. This isn't a method Roland documents, so keep a copy of the S-1's <b>BACKUP</b> folder.</li>
       <li>A save holds up to 64 steps, 4 notes per step and values on 1/16 steps. Anything else is rounded or left out, and you're told first. Long notes are saved as tied steps. Settings shown as <b>?</b> stay as they are in the pattern's source. Pan and mod wheel aren't stored in patterns. A pattern loaded from the library keeps its motions, and drawn knob movements are saved. Other saves remove any motions in the slot being replaced. Library patches sent directly are copied exactly.</li>
       <li><b>Record to S-1</b> plays a pattern once for the S-1 to record instead: select a pattern on the S-1, press REC, then PLAY, then click the button soon after. Timing depends on how it records, and this hasn't been confirmed on the hardware.</li>
-      <li><b>Sync</b> plays this page together with the other grids, S-1 Grid, Protein Grid, Bass Station Grid, MPC Grid and TD-3 Grid, when they're open in the same browser, each with its MIDI connected and Sync ticked. Pressing Play or Stop on any of them starts or stops them all, from the start of their patterns, at the tempo of the page you pressed, and changing the BPM on one changes them all. The badge beside Sync shows which pages are linked. Sync starts off each time the page opens, so tick it to link the page. <a href="https://pzuzarte.github.io/song-grid/" target="song-grid">Song Grid</a> arranges their patterns into a song and plays them through Sync. The <b>Tools</b> menu at the top opens any of them.</li>
+      <li><b>Sync</b> plays this page together with the other grids, S-1 Grid, Protein Grid, Bass Station Grid, Minitaur Grid, MPC Grid and TD-3 Grid, when they're open in the same browser, each with its MIDI connected and Sync ticked. Pressing Play or Stop on any of them starts or stops them all, from the start of their patterns, at the tempo of the page you pressed, and changing the BPM on one changes them all. The badge beside Sync shows which pages are linked. Sync starts off each time the page opens, so tick it to link the page. <a href="https://pzuzarte.github.io/song-grid/" target="song-grid">Song Grid</a> arranges their patterns into a song and plays them through Sync. The <b>Tools</b> menu at the top opens any of them.</li>
       <li><b>Send clock</b> starts the S-1's own sequencer as well, so you may hear both unless its pattern is empty.</li>
     </ul>
 
