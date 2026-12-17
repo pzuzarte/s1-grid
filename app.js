@@ -80,6 +80,9 @@ const slot = () => state.slots[state.current];
 const lengthPulses = (item = slot()) => item.bars * BAR;
 const notes = () => slot().notes;
 const lowNote = () => (state.lowOctave + 1) * 12;
+// The lowest row the grid can start at: C-1, MIDI note 0, up to C6.
+const OCTAVE_LOW = -1;
+const OCTAVE_HIGH = 6;
 
 function setStatus(message, isError = false) {
   $("status").textContent = message;
@@ -289,7 +292,7 @@ function shiftOctave(octaves) {
   // The view only follows once the notes leave it.
   const pitches = moved.map((n) => n.note);
   if (Math.min(...pitches) < lowNote() || Math.max(...pitches) > lowNote() + state.span * 12) {
-    state.lowOctave = Math.max(1, Math.min(6, state.lowOctave + octaves));
+    state.lowOctave = Math.max(OCTAVE_LOW, Math.min(OCTAVE_HIGH, state.lowOctave + octaves));
     $("octave").value = String(state.lowOctave);
   }
   renderGrid();
@@ -515,6 +518,42 @@ function updatePaging() {
 function goToPage(page) {
   state.page = page;
   renderGrid();
+}
+
+/* Scrolling over the grid moves it down or up an octave, once the grid can't scroll any
+   further that way itself. A trackpad's swipe moves it one octave, not several. */
+const OCTAVE_SCROLL_PX = 80;
+const OCTAVE_SCROLL_REST_MS = 350;
+
+function bindOctaveScroll() {
+  const wrap = $("grid-wrap");
+  let pending = 0;
+  let restUntil = 0;
+  wrap.addEventListener("wheel", (event) => {
+    if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    const down = event.deltaY > 0;
+    const edge = down ? wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 1 : wrap.scrollTop <= 0;
+    if (!edge) return;
+    event.preventDefault();
+    const now = performance.now();
+    if (now < restUntil) {
+      restUntil = now + OCTAVE_SCROLL_REST_MS;
+      return;
+    }
+    const delta = event.deltaMode === 1 ? event.deltaY * 20 : event.deltaY;
+    if (Math.sign(delta) !== Math.sign(pending)) pending = 0;
+    pending += delta;
+    if (Math.abs(pending) < OCTAVE_SCROLL_PX) return;
+    pending = 0;
+    // Scrolling down shows lower notes, as the rows go down.
+    const next = Math.max(OCTAVE_LOW, Math.min(OCTAVE_HIGH, state.lowOctave + (down ? -1 : 1)));
+    if (next === state.lowOctave) return;
+    restUntil = now + OCTAVE_SCROLL_REST_MS;
+    state.lowOctave = next;
+    $("octave").value = String(next);
+    renderGrid();
+    saveSoon();
+  }, { passive: false });
 }
 
 function renderGrid() {
@@ -2476,7 +2515,7 @@ async function importMidi(file) {
   if (key) Object.assign(state, key);
   state.keyOff = true;
   const lowest = Math.min(...kept.map((n) => n.note));
-  state.lowOctave = Math.max(1, Math.min(6, Math.floor(lowest / 12) - 1));
+  state.lowOctave = Math.max(OCTAVE_LOW, Math.min(OCTAVE_HIGH, Math.floor(lowest / 12) - 1));
   state.page = 0;
   renderAll();
   renderLibrary();
@@ -3932,7 +3971,7 @@ function loadPatch(item, { play: startPlaying = false } = {}) {
   state.keyOff = true;
   if (loadedNotes.length) {
     const lowest = Math.min(...loadedNotes.map((n) => n.note));
-    state.lowOctave = Math.max(1, Math.min(6, Math.floor(lowest / 12) - 1));
+    state.lowOctave = Math.max(OCTAVE_LOW, Math.min(OCTAVE_HIGH, Math.floor(lowest / 12) - 1));
   }
   state.page = 0;
   state.delay = Prm.readDelay(item.text);
@@ -3967,7 +4006,7 @@ function fillSelects() {
   $("generator").replaceChildren(...Object.entries(Music.GENERATORS).map(
     ([id, name]) => new Option(name, id)));
   const octaves = [];
-  for (let octave = 1; octave <= 6; octave += 1) octaves.push(new Option(`C${octave}`, String(octave)));
+  for (let octave = OCTAVE_LOW; octave <= OCTAVE_HIGH; octave += 1) octaves.push(new Option(`C${octave}`, String(octave)));
   $("octave").replaceChildren(...octaves);
   const channels = [];
   for (let channel = 1; channel <= 16; channel += 1) channels.push(new Option(String(channel), String(channel)));
@@ -4008,6 +4047,7 @@ function bindControls() {
   number("bars", setBars);
   number("bpm", (value) => { state.bpm = currentBpm(); $("bpm").value = state.bpm; announceTempo(); void value; });
   number("octave", (value) => { state.lowOctave = value; renderGrid(); });
+  bindOctaveScroll();
   number("span", (value) => { state.span = value; renderGrid(); });
   number("channel", (value) => { state.channel = value - 1; });
   $("new-length").addEventListener("change", (event) => { state.newLength = event.target.value; saveSoon(); });
