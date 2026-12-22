@@ -16,7 +16,7 @@ const PatternClipboard = (() => {
   const KEY = "midi-grids-clipboard";
   const VERSION = 1;
   const PPQ = 960;
-  const NAMES = { s1: "S-1 Grid", td3: "TD-3 Grid", "bass-station": "Bass Station Grid", protein: "Protein Grid" };
+  const NAMES = { s1: "S-1 Grid", td3: "TD-3 Grid", "bass-station": "Bass Station Grid", protein: "Protein Grid", detour: "Detour Grid" };
 
   function clean(note) {
     const time = Math.max(0, Math.round(Number(note.time) || 0));
